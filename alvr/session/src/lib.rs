@@ -586,7 +586,7 @@ mod tests {
                   "content": {
                     "multiplier": 3,
                     "neural_scale": 0.45,
-                    "weights_path": "C:\\rife44.afxw"
+                    "weights_path": "C:\\rife426.afxw"
                   }
                 }
               }
@@ -602,6 +602,6 @@ mod tests {
         let rife = settings.video.rife_frame_generation.as_option().unwrap();
         assert_eq!(rife.multiplier, 3);
         assert!((rife.neural_scale - 0.45).abs() < 1e-6);
-        assert_eq!(rife.weights_path, "C:\\rife44.afxw");
+        assert_eq!(rife.weights_path, "C:\\rife426.afxw");
     }
 }

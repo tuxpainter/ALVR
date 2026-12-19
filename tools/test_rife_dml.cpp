@@ -1,7 +1,7 @@
 // Standalone Windows GPU verification + benchmark for RifeDirectML + RifeFrameGen.
 // Verifies:
-//   1. RIFE 4.4 weights (rife44.afxw) load & E4M3 unpack cleanly into DirectML FP16 graphs.
-//   2. Motion interpolation places a moving bright block halfway between frame A and frame B at t=0.5.
+//   1. AFXRIFE2 weights (e.g. RIFE 4.26 rife426.afxw) load cleanly into DirectML FP16 graphs.
+//   2. Motion interpolation places a moving bright block accurately at t=0.5, t=1/3, and t=2/3.
 //   3. Measures real GPU ms at Quest Pro stereo resolution (3840x1920 = 1920x1920 per eye).
 
 #ifndef NOMINMAX
@@ -72,7 +72,7 @@ static double findBrightCentroidX(const uint8_t* rgba, int sbsW, int sbsH, int e
 }
 
 int wmain(int argc, wchar_t** argv) {
-    const wchar_t* weightsPath = (argc > 1) ? argv[1] : L"alvr\\server_openvr\\rife\\rife44.afxw";
+    const wchar_t* weightsPath = (argc > 1) ? argv[1] : L"alvr\\server_openvr\\rife\\rife426.afxw";
     const int sbsW = (argc > 2) ? _wtoi(argv[2]) : 3840; // 1920x1920 per eye (Quest Pro)
     const int sbsH = (argc > 3) ? _wtoi(argv[3]) : 1920;
     const float scale = (argc > 4) ? static_cast<float>(_wtof(argv[4])) : 0.5f;
@@ -163,42 +163,48 @@ int wmain(int argc, wchar_t** argv) {
     }
     const float qIdent[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 
-    // Warmup + correctness check at t = 0.5
+    // Warmup + correctness checks at t = 0.5, 1/3, 2/3
     if (!fg.Ingest(texA.Get(), qIdent, proj, err) || !fg.Ingest(texB.Get(), qIdent, proj, err)) {
         std::fprintf(stderr, "Ingest failed: %s\n", err.c_str());
         return 5;
     }
-    if (!fg.Render(true, 0.5f, qIdent, proj, texOut.Get(), rtvOut.Get(), err)) {
-        std::fprintf(stderr, "Render failed: %s\n", err.c_str());
-        return 6;
-    }
-    ctx->CopyResource(texStaging.Get(), texOut.Get());
-    ctx->Flush();
+    const float testTs[3] = { 0.5f, 1.0f / 3.0f, 2.0f / 3.0f };
+    for (float tt : testTs) {
+        if (!fg.Render(true, tt, qIdent, proj, texOut.Get(), rtvOut.Get(), err)) {
+            std::fprintf(stderr, "Render(t=%.3f) failed: %s\n", tt, err.c_str());
+            return 6;
+        }
+        ctx->CopyResource(texStaging.Get(), texOut.Get());
+        ctx->Flush();
 
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(ctx->Map(texStaging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
+            std::fprintf(stderr, "Map failed\n");
+            return 7;
+        }
+        const double cxL = findBrightCentroidX(static_cast<const uint8_t*>(mapped.pData), sbsW, sbsH, 0, mapped.RowPitch);
+        const double cxR = findBrightCentroidX(static_cast<const uint8_t*>(mapped.pData), sbsW, sbsH, 1, mapped.RowPitch);
+        ctx->Unmap(texStaging.Get(), 0);
+
+        const double expected = xA + tt * (xB - xA);
+        std::printf(
+            "t=%.3f check (xA=%d, xB=%d, expected=%.2f): left=%.2f, right=%.2f (err=%.2f px)\n",
+            tt,
+            xA,
+            xB,
+            expected,
+            cxL,
+            cxR,
+            std::max(std::fabs(cxL - expected), std::fabs(cxR - expected))
+        );
+
+        const bool okPos = (std::fabs(cxL - expected) < 8.0) && (std::fabs(cxR - expected) < 8.0);
+        if (!okPos) {
+            std::fprintf(stderr, "FAIL: interpolated centroid too far from expected at t=%.3f!\n", tt);
+            return 8;
+        }
+    }
     D3D11_MAPPED_SUBRESOURCE mapped{};
-    if (FAILED(ctx->Map(texStaging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
-        std::fprintf(stderr, "Map failed\n");
-        return 7;
-    }
-    const double cxL = findBrightCentroidX(static_cast<const uint8_t*>(mapped.pData), sbsW, sbsH, 0, mapped.RowPitch);
-    const double cxR = findBrightCentroidX(static_cast<const uint8_t*>(mapped.pData), sbsW, sbsH, 1, mapped.RowPitch);
-    ctx->Unmap(texStaging.Get(), 0);
-
-    const double expectedMid = 0.5 * (xA + xB);
-    std::printf(
-        "Midpoint check (xA=%d, xB=%d, expected=%.1f): left=%.2f, right=%.2f\n",
-        xA,
-        xB,
-        expectedMid,
-        cxL,
-        cxR
-    );
-
-    const bool okMid = (std::fabs(cxL - expectedMid) < 8.0) && (std::fabs(cxR - expectedMid) < 8.0);
-    if (!okMid) {
-        std::fprintf(stderr, "FAIL: interpolated centroid too far from midpoint!\n");
-        return 8;
-    }
 
     // Benchmark 30 full frames (Ingest + RIFE DirectML + full-res Catmull-Rom synth)
     constexpr int kIters = 30;

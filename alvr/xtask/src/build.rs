@@ -207,8 +207,8 @@ pub fn build_streamer(
         )
         .unwrap();
 
-        // copy RIFE 4.4 weights for DirectML frame generation
-        let rife_weights = afs::crate_dir("server_openvr").join("rife/rife44.afxw");
+        // copy RIFE 4.26 weights for DirectML frame generation
+        let rife_weights = afs::crate_dir("server_openvr").join("rife/rife426.afxw");
         if rife_weights.exists() {
             sh.copy_file(rife_weights, build_layout.openvr_driver_lib_dir())
                 .unwrap();

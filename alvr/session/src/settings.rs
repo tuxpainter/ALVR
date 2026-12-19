@@ -774,7 +774,7 @@ For eye-tracked foveation, enable Headset > Face tracking > Sink > Eye-tracked f
     #[cfg_attr(not(target_os = "windows"), schema(flag = "hidden"))]
     #[schema(strings(
         display_name = "RIFE frame generation (DirectML)",
-        help = "Neural frame interpolation using RIFE 4.4 on DirectML (AMD/NVIDIA/Intel). Paces the game at 1/multiplier of headset refresh rate."
+        help = "Neural frame interpolation using RIFE 4.26 on DirectML (AMD/NVIDIA/Intel). Paces the game at 1/multiplier of headset refresh rate."
     ))]
     #[schema(flag = "steamvr-restart")]
     pub rife_frame_generation: Switch<RifeFrameGenConfig>,
@@ -791,14 +791,14 @@ pub struct RifeFrameGenConfig {
 
     #[schema(strings(
         display_name = "Neural resolution scale",
-        help = "Fraction of single-eye resolution used for RIFE 4.4 motion estimation (0.5 recommended)"
+        help = "Fraction of single-eye resolution used for RIFE 4.26 motion estimation (0.4 default works smoothly on RX 9060 XT and up; 0.5 for high-end GPUs)"
     ))]
     #[schema(gui(slider(min = 0.25, max = 0.75, step = 0.05)))]
     pub neural_scale: f32,
 
     #[schema(strings(
         display_name = "Weights file path",
-        help = "Optional path to rife44.afxw; leave empty to load from the ALVR driver directory"
+        help = "Optional path to an AFXRIFE2 .afxw file (e.g. rife426.afxw); leave empty to load the bundled RIFE 4.26 weights"
     ))]
     pub weights_path: String,
 }
@@ -1764,7 +1764,7 @@ pub fn session_settings_default() -> SettingsDefault {
                 enabled: false,
                 content: RifeFrameGenConfigDefault {
                     multiplier: 2,
-                    neural_scale: 0.5,
+                    neural_scale: 0.4,
                     weights_path: String::new(),
                 },
             },

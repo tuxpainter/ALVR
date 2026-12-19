@@ -18,7 +18,8 @@ struct RifeDirectMLStats {
     char info[256] = "";
 };
 
-// Native Windows DirectML RIFE 4.4 motion & blend field estimator.
+// Native Windows DirectML RIFE (Practical-RIFE v4.26 / v4.25 / v4.25-lite / v4.22-lite)
+// motion & blend field estimator.
 // Uses Windows 11's built-in DirectML.dll + D3D12 on the same DXGI adapter as
 // ALVR's D3D11 device, with zero-copy shared Texture2D + Fence interop.
 class RifeDirectML {
@@ -30,7 +31,7 @@ public:
     RifeDirectML& operator=(const RifeDirectML&) = delete;
 
     // Initializes D3D12 + DirectML on d3d11Device's adapter for stereo eyes of
-    // (eyeWidth x eyeHeight) scaled by neuralScale (padded to multiples of 32).
+    // (eyeWidth x eyeHeight) scaled by neuralScale (padded to model alignPx, e.g. 64 for RIFE 4.26).
     bool Init(
         ID3D11Device* d3d11Device,
         ID3D11DeviceContext* d3d11Context,

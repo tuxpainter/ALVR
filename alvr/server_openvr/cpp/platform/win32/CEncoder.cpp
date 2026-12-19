@@ -39,20 +39,20 @@ std::wstring resolveRifeWeightsPath() {
         )) {
         wchar_t modPath[MAX_PATH]{};
         if (GetModuleFileNameW(selfMod, modPath, MAX_PATH) > 0) {
-            fs::path p = fs::path(modPath).parent_path() / L"rife44.afxw";
+            fs::path p = fs::path(modPath).parent_path() / L"rife426.afxw";
             if (fs::exists(p)) return p.wstring();
         }
     }
 
     if (g_driverRootDir && g_driverRootDir[0]) {
         fs::path root = utf8ToWide(g_driverRootDir);
-        fs::path p1 = root / L"bin" / L"win64" / L"rife44.afxw";
+        fs::path p1 = root / L"bin" / L"win64" / L"rife426.afxw";
         if (fs::exists(p1)) return p1.wstring();
-        fs::path p2 = root / L"rife44.afxw";
+        fs::path p2 = root / L"rife426.afxw";
         if (fs::exists(p2)) return p2.wstring();
     }
 
-    return L"rife44.afxw";
+    return L"rife426.afxw";
 }
 
 // Extract unit quaternion (x, y, z, w) from OpenVR 3x4 pose matrix (fallback if PoseHistory misses).

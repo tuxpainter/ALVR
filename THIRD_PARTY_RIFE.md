@@ -1,7 +1,7 @@
 # Third-party notices for RIFE DirectML frame generation
 
-This fork of [ALVR](https://github.com/alvr-org/ALVR) (MIT) adds Windows DirectML neural frame generation using RIFE 4.4:
+This branch of [ALVR](https://github.com/alvr-org/ALVR) (MIT) adds Windows DirectML neural frame generation using Practical-RIFE 4.26:
 
-- **RIFE (Practical-RIFE)** — MIT License, by Zhewei Huang et al. ("Real-Time Intermediate Flow Estimation for Video Frame Interpolation", ECCV 2022). Model weights (`rife44.afxw`) are converted from the published RIFE 4.4 checkpoint (`flownet_v4.4.pkl`).
-- **vs-rife** — MIT License, by HolyWu. Hosts the pinned RIFE 4.4 weights checkpoint (`flownet_v4.4.pkl`, SHA-256 `a051572810b025c35013a35f044a08e6edb516ec1ffa1ac2878a48059f30d5fa`).
-- **AirFrameXR** — MIT License, by jfbobier ([`jfbobier/AirFrameXR`](https://github.com/jfbobier/AirFrameXR)). The `AFXRIFE1` weight file format (layout 208), `export_rife44_weights.py`, pre-RIFE head-rotation alignment, full-resolution Catmull-Rom + still-gate synthesis shader design, and fixed-multiplier pacing + one-sample-in-hand pose stamping rules are adapted from AirFrameXR's MIT-licensed implementation.
+- **RIFE (Practical-RIFE)** — MIT License, by Zhewei Huang et al. ("Real-Time Intermediate Flow Estimation for Video Frame Interpolation", ECCV 2022). Model weights (`rife426.afxw`) are converted from the published RIFE 4.26 checkpoint (`flownet_v4.26.pkl`).
+- **vs-rife** — MIT License, by HolyWu. Hosts the RIFE 4.26 weights checkpoint (`flownet_v4.26.pkl`, SHA-256 `45c7f74156704769dc9f85cfcaf8552e1e926f9399dcfa3a553dee88fac6f53f`) and `IFNet_HDv3_v4_26.py` reference implementation.
+- **AirFrameXR** — MIT License, by jfbobier ([`jfbobier/AirFrameXR`](https://github.com/jfbobier/AirFrameXR)). The deterministic pure-stdlib weight export approach, 3x3 parity rewrite of `ConvTranspose2d`, pre-RIFE head-rotation alignment, full-resolution Catmull-Rom + still-gate synthesis shader design, and fixed-multiplier pacing + one-sample-in-hand pose stamping rules are adapted from AirFrameXR's MIT-licensed implementation.
