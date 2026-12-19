@@ -159,7 +159,7 @@ def main():
         used.add(name)
         return t
 
-    def pack_conv(name, k, c_in, c_pad, beta_name=None):
+    def pack_conv(name, k, c_in, c_pad, beta_name=None, fold_identity=False):
         w = take(name + ".weight", (k, c_in, 3, 3))
         b = take(name + ".bias", (k,))
         if beta_name is not None:
@@ -168,7 +168,8 @@ def main():
         else:
             scales = [1.0] * k
         vals = [
-            (w.at(o, ci, r, s) * scales[o]) if ci < c_in else 0.0
+            ((w.at(o, ci, r, s) * scales[o]) + (1.0 if (fold_identity and o == ci and r == 1 and s == 1) else 0.0))
+            if ci < c_in else 0.0
             for o in range(k)
             for r in range(3)
             for s in range(3)
@@ -219,7 +220,11 @@ def main():
         payload += pack_conv(f"{blk}.conv0.0.0", c // 2, in_raw[bi], in_pad[bi])
         payload += pack_conv(f"{blk}.conv0.1.0", c, c // 2, c // 2)
         for k in range(CONVBLOCK):
-            payload += pack_conv(f"{blk}.convblock.{k}.conv", c, c, c, beta_name=f"{blk}.convblock.{k}.beta")
+            payload += pack_conv(
+                f"{blk}.convblock.{k}.conv", c, c, c,
+                beta_name=f"{blk}.convblock.{k}.beta",
+                fold_identity=True,
+            )
 
         # lastconv: ConvTranspose2d(c, 52, k=4, s=2, p=1) + PixelShuffle(2)
         # rewritten as 3x3 conv with 16 * num_ch outputs (num_ch=13 for blocks 0..N-2, 5 for final block)
@@ -257,7 +262,7 @@ def main():
     def pad6(arr):
         return arr + [0] * (6 - len(arr))
 
-    flags = 0x3  # bit 0: ResConv residuals, bit 1: compact final block (5 ch)
+    flags = 0x7  # bit 0: ResConv, bit 1: compact 5-ch final block, bit 2: identity (+x) folded into center tap
     header = struct.pack(
         "<8s8I24IQ32s",
         b"AFXRIFE2",

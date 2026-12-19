@@ -197,8 +197,10 @@ bool loadAfxwV2Weights(
             outError = "Truncated IFBlock conv0 weights";
             return false;
         }
+        const bool identityFolded = (hdr.flags & 0x4u) != 0u;
         for (int k = 0; k < kConvBlock; ++k) {
-            if (!readFp16Conv(blk[2 + k], c, c, 1, false)) {
+            // When identity (+x) is folded into W[o,o,1,1], ResConv is a single fused Conv2D+LeakyReLU.
+            if (!readFp16Conv(blk[2 + k], c, c, 1, identityFolded)) {
                 outError = "Truncated IFBlock convblock weights";
                 return false;
             }
@@ -1513,7 +1515,8 @@ bool RifeDirectML::Init(
         initOpList.push_back(m->headGraph.compiled.Get());
     }
 
-    // 10b. IFBlock graphs
+    // 10b. IFBlock graphs (11 fused Conv nodes when identity is folded, or 19 nodes with explicit Add1)
+    const bool identityFolded = (parsed.hdr.flags & 0x4u) != 0u;
     std::vector<std::array<LayerUpload, 11>> blockUploads(numBlocks);
     for (uint32_t b = 0; b < numBlocks; ++b) {
         const uint32_t blkN = m->blocks[b].batchSize;
@@ -1521,94 +1524,128 @@ bool RifeDirectML::Init(
         uint32_t curH = static_cast<uint32_t>(m_padH) / s;
         uint32_t curW = static_cast<uint32_t>(m_padW) / s;
 
-        std::array<ComPtr<IDMLOperator>, 19> ops;
-        std::array<DML_OPERATOR_GRAPH_NODE_DESC, 19> opNodes{};
-        std::array<DML_GRAPH_NODE_DESC, 19> nodes{};
-
-        auto setNode = [&](int idx) {
-            opNodes[idx].Operator = ops[idx].Get();
-            nodes[idx] = { DML_GRAPH_NODE_TYPE_OPERATOR, &opNodes[idx] };
-        };
-
-        for (int li = 0; li < 2; ++li) {
-            const auto& layer = parsed.blocks[b][li];
-            if (!createConvOp(layer, blkN, curH, curW, ops[li]) || !stageWeights(layer, blockUploads[b][li])) {
-                return false;
-            }
-            setNode(li);
-            curH /= static_cast<uint32_t>(layer.stride);
-            curW /= static_cast<uint32_t>(layer.stride);
-        }
-
-        const uint32_t c = parsed.hdr.c[b];
-        for (int k = 0; k < kConvBlock; ++k) {
-            const auto& layer = parsed.blocks[b][2 + k];
-            const int convNode = 2 + 2 * k;
-            const int addNode = 3 + 2 * k;
-            if (!createConvOp(layer, blkN, curH, curW, ops[convNode])
-                || !stageWeights(layer, blockUploads[b][2 + k])
-                || !createResAddOp(blkN, c, curH, curW, ops[addNode])) {
-                return false;
-            }
-            setNode(convNode);
-            setNode(addNode);
-        }
-
-        {
-            const auto& layer = parsed.blocks[b][10];
-            if (!createConvOp(layer, blkN, curH, curW, ops[18]) || !stageWeights(layer, blockUploads[b][10])) {
-                return false;
-            }
-            setNode(18);
-        }
-
-        static constexpr UINT kConvNodeIdx[11] = { 0, 1, 2, 4, 6, 8, 10, 12, 14, 16, 18 };
+        std::vector<ComPtr<IDMLOperator>> ops;
+        std::vector<DML_OPERATOR_GRAPH_NODE_DESC> opNodes;
+        std::vector<DML_GRAPH_NODE_DESC> nodes;
         std::array<DML_INPUT_GRAPH_EDGE_DESC, 23> inEdgeDescs{};
         std::array<DML_GRAPH_EDGE_DESC, 23> inEdges{};
-        inEdgeDescs[0] = { 0, 0, 0 };
-        inEdges[0] = { DML_GRAPH_EDGE_TYPE_INPUT, &inEdgeDescs[0] };
-        for (int li = 0; li < 11; ++li) {
-            const UINT nodeIdx = kConvNodeIdx[li];
-            const int ew = 1 + 2 * li;
-            inEdgeDescs[ew] = { static_cast<UINT>(ew), nodeIdx, 1 };
-            inEdges[ew] = { DML_GRAPH_EDGE_TYPE_INPUT, &inEdgeDescs[ew] };
-            const int eb = 2 + 2 * li;
-            inEdgeDescs[eb] = { static_cast<UINT>(eb), nodeIdx, 2 };
-            inEdges[eb] = { DML_GRAPH_EDGE_TYPE_INPUT, &inEdgeDescs[eb] };
+        std::vector<DML_INTERMEDIATE_GRAPH_EDGE_DESC> midEdgeDescs;
+        std::vector<DML_GRAPH_EDGE_DESC> midEdges;
+        DML_OUTPUT_GRAPH_EDGE_DESC outEdgeDesc{};
+
+        if (identityFolded) {
+            ops.resize(11);
+            opNodes.resize(11);
+            nodes.resize(11);
+            for (int li = 0; li < 11; ++li) {
+                const auto& layer = parsed.blocks[b][li];
+                if (!createConvOp(layer, blkN, curH, curW, ops[li]) || !stageWeights(layer, blockUploads[b][li])) {
+                    return false;
+                }
+                opNodes[li].Operator = ops[li].Get();
+                nodes[li] = { DML_GRAPH_NODE_TYPE_OPERATOR, &opNodes[li] };
+                curH /= static_cast<uint32_t>(layer.stride);
+                curW /= static_cast<uint32_t>(layer.stride);
+            }
+            inEdgeDescs[0] = { 0, 0, 0 };
+            inEdges[0] = { DML_GRAPH_EDGE_TYPE_INPUT, &inEdgeDescs[0] };
+            for (int li = 0; li < 11; ++li) {
+                const int ew = 1 + 2 * li;
+                inEdgeDescs[ew] = { static_cast<UINT>(ew), static_cast<UINT>(li), 1 };
+                inEdges[ew] = { DML_GRAPH_EDGE_TYPE_INPUT, &inEdgeDescs[ew] };
+                const int eb = 2 + 2 * li;
+                inEdgeDescs[eb] = { static_cast<UINT>(eb), static_cast<UINT>(li), 2 };
+                inEdges[eb] = { DML_GRAPH_EDGE_TYPE_INPUT, &inEdgeDescs[eb] };
+            }
+            midEdgeDescs.resize(10);
+            midEdges.resize(10);
+            for (int li = 0; li < 10; ++li) {
+                midEdgeDescs[li] = { static_cast<UINT>(li), 0, static_cast<UINT>(li + 1), 0 };
+                midEdges[li] = { DML_GRAPH_EDGE_TYPE_INTERMEDIATE, &midEdgeDescs[li] };
+            }
+            outEdgeDesc = { 10, 0, 0 };
+        } else {
+            ops.resize(19);
+            opNodes.resize(19);
+            nodes.resize(19);
+            auto setNode = [&](int idx) {
+                opNodes[idx].Operator = ops[idx].Get();
+                nodes[idx] = { DML_GRAPH_NODE_TYPE_OPERATOR, &opNodes[idx] };
+            };
+            for (int li = 0; li < 2; ++li) {
+                const auto& layer = parsed.blocks[b][li];
+                if (!createConvOp(layer, blkN, curH, curW, ops[li]) || !stageWeights(layer, blockUploads[b][li])) {
+                    return false;
+                }
+                setNode(li);
+                curH /= static_cast<uint32_t>(layer.stride);
+                curW /= static_cast<uint32_t>(layer.stride);
+            }
+            const uint32_t c = parsed.hdr.c[b];
+            for (int k = 0; k < kConvBlock; ++k) {
+                const auto& layer = parsed.blocks[b][2 + k];
+                const int convNode = 2 + 2 * k;
+                const int addNode = 3 + 2 * k;
+                if (!createConvOp(layer, blkN, curH, curW, ops[convNode])
+                    || !stageWeights(layer, blockUploads[b][2 + k])
+                    || !createResAddOp(blkN, c, curH, curW, ops[addNode])) {
+                    return false;
+                }
+                setNode(convNode);
+                setNode(addNode);
+            }
+            {
+                const auto& layer = parsed.blocks[b][10];
+                if (!createConvOp(layer, blkN, curH, curW, ops[18]) || !stageWeights(layer, blockUploads[b][10])) {
+                    return false;
+                }
+                setNode(18);
+            }
+            static constexpr UINT kConvNodeIdx[11] = { 0, 1, 2, 4, 6, 8, 10, 12, 14, 16, 18 };
+            inEdgeDescs[0] = { 0, 0, 0 };
+            inEdges[0] = { DML_GRAPH_EDGE_TYPE_INPUT, &inEdgeDescs[0] };
+            for (int li = 0; li < 11; ++li) {
+                const UINT nodeIdx = kConvNodeIdx[li];
+                const int ew = 1 + 2 * li;
+                inEdgeDescs[ew] = { static_cast<UINT>(ew), nodeIdx, 1 };
+                inEdges[ew] = { DML_GRAPH_EDGE_TYPE_INPUT, &inEdgeDescs[ew] };
+                const int eb = 2 + 2 * li;
+                inEdgeDescs[eb] = { static_cast<UINT>(eb), nodeIdx, 2 };
+                inEdges[eb] = { DML_GRAPH_EDGE_TYPE_INPUT, &inEdgeDescs[eb] };
+            }
+            midEdgeDescs.resize(26);
+            midEdges.resize(26);
+            int me = 0;
+            auto addMid = [&](UINT fromNode, UINT toNode, UINT toInput) {
+                midEdgeDescs[me] = { fromNode, 0, toNode, toInput };
+                midEdges[me] = { DML_GRAPH_EDGE_TYPE_INTERMEDIATE, &midEdgeDescs[me] };
+                ++me;
+            };
+            addMid(0, 1, 0);
+            for (int k = 0; k < kConvBlock; ++k) {
+                const UINT prevNode = (k == 0) ? 1u : static_cast<UINT>(3 + 2 * (k - 1));
+                const UINT convNode = static_cast<UINT>(2 + 2 * k);
+                const UINT addNode = static_cast<UINT>(3 + 2 * k);
+                addMid(prevNode, convNode, 0);
+                addMid(convNode, addNode, 0);
+                addMid(prevNode, addNode, 1);
+            }
+            addMid(17, 18, 0);
+            outEdgeDesc = { 18, 0, 0 };
         }
 
-        std::array<DML_INTERMEDIATE_GRAPH_EDGE_DESC, 26> midEdgeDescs{};
-        std::array<DML_GRAPH_EDGE_DESC, 26> midEdges{};
-        int me = 0;
-        auto addMid = [&](UINT fromNode, UINT toNode, UINT toInput) {
-            midEdgeDescs[me] = { fromNode, 0, toNode, toInput };
-            midEdges[me] = { DML_GRAPH_EDGE_TYPE_INTERMEDIATE, &midEdgeDescs[me] };
-            ++me;
-        };
-        addMid(0, 1, 0);
-        for (int k = 0; k < kConvBlock; ++k) {
-            const UINT prevNode = (k == 0) ? 1u : static_cast<UINT>(3 + 2 * (k - 1));
-            const UINT convNode = static_cast<UINT>(2 + 2 * k);
-            const UINT addNode = static_cast<UINT>(3 + 2 * k);
-            addMid(prevNode, convNode, 0);
-            addMid(convNode, addNode, 0);
-            addMid(prevNode, addNode, 1);
-        }
-        addMid(17, 18, 0);
-
-        DML_OUTPUT_GRAPH_EDGE_DESC outEdgeDesc{ 18, 0, 0 };
         DML_GRAPH_EDGE_DESC outEdge{ DML_GRAPH_EDGE_TYPE_OUTPUT, &outEdgeDesc };
 
         DML_GRAPH_DESC graphDesc{};
         graphDesc.InputCount = 23;
         graphDesc.OutputCount = 1;
-        graphDesc.NodeCount = 19;
+        graphDesc.NodeCount = static_cast<UINT>(nodes.size());
         graphDesc.Nodes = nodes.data();
         graphDesc.InputEdgeCount = 23;
         graphDesc.InputEdges = inEdges.data();
         graphDesc.OutputEdgeCount = 1;
         graphDesc.OutputEdges = &outEdge;
-        graphDesc.IntermediateEdgeCount = static_cast<UINT>(me);
+        graphDesc.IntermediateEdgeCount = static_cast<UINT>(midEdges.size());
         graphDesc.IntermediateEdges = midEdges.data();
 
         hr = m->dmlDev1->CompileGraph(

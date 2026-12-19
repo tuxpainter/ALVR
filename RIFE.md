@@ -19,8 +19,8 @@ Measured with `tools\run_rife_test.ps1` at Quest Pro stereo resolution (`3840x19
 
 | Scale | Per-eye net | DML GPU avg (2 eyes) | End-to-end wall | `t=0.5` motion err (80 px shift) | Recommended GPU tier |
 |---|---:|---:|---:|---:|---|
-| **`0.40` (default)** | `768x768` | **`2.65 ms`** (`2.56 ms` last) | **`3.25 ms/frame`** | **`0.36 px`** | RX 9060 XT (~4–4.5 ms est.) & all RDNA 4 / RTX |
-| **`0.50`** | `960x960` | **`3.95 ms`** (`3.76 ms` last) | **`4.48 ms/frame`** | **`0.60 px`** | RX 9070 / 9070 XT / R9700 / RTX 4080+ |
+| **`0.40` (default)** | `768x768` | **`2.57 ms`** | **`3.15 ms/frame`** | **`0.37 px`** | RX 9060 XT (~4 ms est.) & all RDNA 4 / RTX |
+| **`0.50`** | `960x960` | **`3.84 ms`** (`3.68 ms` last) | **`4.38 ms/frame`** | **`0.60 px`** | RX 9070 / 9070 XT / R9700 / RTX 4080+ |
 
 ## Usage (Quest Pro / Quest 3 + VRChat)
 1. Launch `ALVR Dashboard.exe` from `build\alvr_streamer_windows\`.
