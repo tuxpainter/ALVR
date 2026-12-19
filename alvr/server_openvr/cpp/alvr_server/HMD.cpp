@@ -71,10 +71,22 @@ bool Hmd::activate() {
 
     SetOpenvrProps((void*)this, this->device_id);
 
+    float displayFreq = static_cast<float>(Settings_Instance()->m_refreshRate);
+#ifdef _WIN32
+    if (Settings_Instance()->m_enableRifeFrameGen && Settings_Instance()->m_rifeMultiplier > 1) {
+        displayFreq /= static_cast<float>(Settings_Instance()->m_rifeMultiplier);
+        Info(
+            "RIFE frame generation enabled (%ux): reporting %.2f Hz to SteamVR (headset %d Hz)\n",
+            Settings_Instance()->m_rifeMultiplier,
+            displayFreq,
+            Settings_Instance()->m_refreshRate
+        );
+    }
+#endif
     vr_properties->SetFloatProperty(
         this->prop_container,
         vr::Prop_DisplayFrequency_Float,
-        static_cast<float>(Settings_Instance()->m_refreshRate)
+        displayFreq
     );
 
     vr::VRDriverInput()->CreateBooleanComponent(this->prop_container, "/proximity", &m_proximity);
@@ -233,6 +245,7 @@ void Hmd::StartStreaming() {
     if (this->device_class == vr::TrackedDeviceClass_HMD) {
 #ifdef _WIN32
         m_encoder = std::make_shared<CEncoder>();
+        m_encoder->SetPoseHistory(m_poseHistory);
         try {
             m_encoder->Initialize(m_D3DRender);
         } catch (Exception e) {

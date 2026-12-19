@@ -4,14 +4,20 @@
 #include "shared/threadtools.h"
 
 #include "FrameRender.h"
+#include "RifeFrameGen.h"
 #include "VideoEncoder.h"
 #include "VideoEncoderAMF.h"
 #include "VideoEncoderNVENC.h"
 #include "VideoEncoderVPL.h"
+#include "alvr_server/PoseHistory.h"
 #include "alvr_server/Utils.h"
+#include <atomic>
+#include <condition_variable>
 #include <d3d11.h>
 #include <d3d11_1.h>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <wincodec.h>
 #include <wincodecsdk.h>
 #include <wrl.h>
@@ -31,6 +37,8 @@ class CEncoder : public CThread {
 public:
     CEncoder();
     ~CEncoder();
+
+    void SetPoseHistory(std::shared_ptr<PoseHistory> poseHistory);
 
     void Initialize(std::shared_ptr<CD3DRender> d3dRender);
 
@@ -67,14 +75,29 @@ public:
 
     void CaptureFrame();
 
+    bool IsRifeActive() const { return m_rifeActive.load(std::memory_order_acquire); }
+
 private:
+    void RunRifeLoop();
+
     CThreadEvent m_newFrameReady, m_encodeFinished;
     std::shared_ptr<VideoEncoder> m_videoEncoder;
-    bool m_bExiting;
+    std::shared_ptr<PoseHistory> m_poseHistory;
+    std::atomic<bool> m_bExiting;
     uint64_t m_presentationTime;
     uint64_t m_targetTimestampNs;
 
     std::shared_ptr<FrameRender> m_FrameRender;
+
+    // DirectML RIFE frame generation state (active only when enabled & initialized).
+    std::atomic<bool> m_rifeActive { false };
+    std::unique_ptr<alvr_rife::RifeFrameGen> m_rifeFrameGen;
+    std::mutex m_d3dMutex;
+    std::mutex m_rifeSignalMutex;
+    std::condition_variable m_rifeSignalCv;
+    uint64_t m_ingestedSeq = 0;
+    uint64_t m_lastIngestedTs = 0;
+    float m_lastIngestedQuat[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 
     IDRScheduler m_scheduler;
 };

@@ -573,5 +573,35 @@ mod tests {
 
         assert_eq!(settings.video.preferred_fps, 60.0);
         assert!(settings.headset.controllers.as_option().is_none());
+        assert!(settings.video.rife_frame_generation.as_option().is_none());
+    }
+
+    #[test]
+    fn test_rife_frame_generation_settings() {
+        let input_json_string = r#"{
+            "session_settings": {
+              "video": {
+                "rife_frame_generation": {
+                  "enabled": true,
+                  "content": {
+                    "multiplier": 3,
+                    "neural_scale": 0.45,
+                    "weights_path": "C:\\rife44.afxw"
+                  }
+                }
+              }
+            }
+          }"#;
+
+        let mut session = SessionConfig::default();
+        session
+            .merge_from_json(&json::from_str(input_json_string).unwrap())
+            .unwrap();
+
+        let settings = session.to_settings();
+        let rife = settings.video.rife_frame_generation.as_option().unwrap();
+        assert_eq!(rife.multiplier, 3);
+        assert!((rife.neural_scale - 0.45).abs() < 1e-6);
+        assert_eq!(rife.weights_path, "C:\\rife44.afxw");
     }
 }

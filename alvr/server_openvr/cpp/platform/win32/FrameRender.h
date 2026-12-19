@@ -61,12 +61,26 @@ public:
         const std::string& message,
         const std::string& debugText
     );
+    bool RenderComposition(
+        ID3D11Texture2D* pTexture[][2],
+        vr::VRTextureBounds_t bounds[][2],
+        vr::HmdMatrix34_t poses[],
+        int layerCount,
+        bool recentering,
+        const std::string& message,
+        const std::string& debugText
+    );
+    void RunPostProcessing(uint64_t targetTimestampNs);
     void GetEncodingResolution(uint32_t* width, uint32_t* height);
 
     ComPtr<ID3D11Texture2D> GetTexture();
+    ComPtr<ID3D11Texture2D> GetCompositionTexture() const { return m_pCompositionTexture; }
+    ComPtr<ID3D11RenderTargetView> GetCompositionRTV() const { return m_pRenderTargetView; }
+    const vr::HmdRect2_t* GetViewProj() const { return m_viewProj; }
 
 private:
     std::shared_ptr<CD3DRender> m_pD3DRender;
+    ComPtr<ID3D11Texture2D> m_pCompositionTexture;
     ComPtr<ID3D11Texture2D> m_pStagingTexture;
 
     ComPtr<ID3D11VertexShader> m_pVertexShader;

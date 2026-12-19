@@ -155,6 +155,29 @@ fn make_settings(negotiated: Option<&ServerNegotiatedStreamingConfig>) -> Settin
             (0, 0, false, 0.0, false)
         };
 
+    let (enable_rife_fg, rife_multiplier, rife_neural_scale, rife_weights_path_str) =
+        if let Switch::Enabled(config) = &video.rife_frame_generation {
+            (
+                true,
+                config.multiplier.clamp(2, 3),
+                config.neural_scale.clamp(0.25, 0.75),
+                config.weights_path.as_str(),
+            )
+        } else {
+            (false, 2, 0.5, "")
+        };
+
+    let mut rife_weights_path = [0_i8; 1024];
+    let rife_cstr = CString::new(rife_weights_path_str).unwrap_or_default();
+    let rife_bytes = rife_cstr.as_bytes_with_nul();
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            rife_bytes.as_ptr().cast(),
+            rife_weights_path.as_mut_ptr(),
+            rife_bytes.len().min(1024),
+        )
+    };
+
     Settings {
         m_refreshRate: refresh_rate,
         m_renderWidth: render_width,
@@ -225,6 +248,10 @@ fn make_settings(negotiated: Option<&ServerNegotiatedStreamingConfig>) -> Settin
         m_enableBodyTrackingFakeVive: body_tracking_vive_enabled,
         m_bodyTrackingHasLegs: body_tracking_has_legs,
         m_useSeparateHandTrackers: use_separate_hand_trackers,
+        m_enableRifeFrameGen: enable_rife_fg,
+        m_rifeMultiplier: rife_multiplier,
+        m_rifeNeuralScale: rife_neural_scale,
+        m_rifeWeightsPath: rife_weights_path,
     }
 }
 
@@ -706,12 +733,24 @@ extern "C" fn report_present(timestamp_ns: u64, offset_ns: u64) {
     }
 }
 
+#[unsafe(export_name = "GetDurationUntilNextVsyncNs")]
+extern "C" fn get_duration_until_next_vsync_ns() -> u64 {
+    SERVER_CORE_CONTEXT
+        .read()
+        .as_ref()
+        .and_then(|ctx| ctx.duration_until_next_vsync())
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0)
+}
+
 #[unsafe(export_name = "WaitForVSync")]
 extern "C" fn wait_for_vsync() {
     // Default 120Hz-ish wait if StatisticsManager isn't up.
     // We use 120Hz-ish so that SteamVR doesn't accidentally get
     // any weird ideas about our display Hz with its frame pacing.
     static PRE_HEADSET_STATS_WAIT_INTERVAL: Duration = Duration::from_millis(8);
+    static NEXT_RIFE_APP_VSYNC: std::sync::LazyLock<Mutex<Option<Instant>>> =
+        std::sync::LazyLock::new(|| Mutex::new(None));
 
     // NB: don't sleep while locking SERVER_DATA_MANAGER or SERVER_CORE_CONTEXT
     let sleep_duration = SERVER_CORE_CONTEXT
@@ -719,16 +758,41 @@ extern "C" fn wait_for_vsync() {
         .as_ref()
         .and_then(|ctx| ctx.duration_until_next_vsync());
 
+    let settings = alvr_server_core::settings();
+    let rife_mul = if let Switch::Enabled(cfg) = &settings.video.rife_frame_generation {
+        cfg.multiplier.clamp(2, 3)
+    } else {
+        1
+    };
+
     if let Some(duration) = sleep_duration {
-        if alvr_server_core::settings()
-            .video
-            .enforce_server_frame_pacing
-        {
+        if rife_mul > 1 {
+            // Pace the app at 1/rife_mul of headset refresh rate, phase-aligned to display vsync.
+            let display_fps = settings.video.preferred_fps.max(30.0);
+            let app_period = Duration::from_secs_f64(rife_mul as f64 / display_fps as f64);
+            let now = Instant::now();
+            let target = {
+                let mut guard = NEXT_RIFE_APP_VSYNC.lock();
+                let next = match *guard {
+                    Some(prev) if prev + app_period > now => prev + app_period,
+                    _ => now + duration + app_period.saturating_sub(Duration::from_secs_f64(1.0 / display_fps as f64)),
+                };
+                *guard = Some(next);
+                next
+            };
+            let wait = target.saturating_duration_since(now);
+            if !wait.is_zero() {
+                thread::sleep(wait);
+            }
+        } else if settings.video.enforce_server_frame_pacing {
+            *NEXT_RIFE_APP_VSYNC.lock() = None;
             thread::sleep(duration);
         } else {
+            *NEXT_RIFE_APP_VSYNC.lock() = None;
             thread::yield_now();
         }
     } else {
+        *NEXT_RIFE_APP_VSYNC.lock() = None;
         // StatsManager isn't up because the headset hasn't connected,
         // safety fallback to prevent deadlocking.
         thread::sleep(PRE_HEADSET_STATS_WAIT_INTERVAL);

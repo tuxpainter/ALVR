@@ -80,6 +80,37 @@ PoseHistory::GetPoseAt(uint64_t timestampNs) const {
     return {};
 }
 
+std::optional<PoseHistory::TrackingHistoryFrame>
+PoseHistory::GetLatestForOutput(uint64_t lastUsedTimestampNs) const {
+    std::unique_lock<std::mutex> lock(m_mutex);
+    if (m_poseBuffer.empty()) {
+        return {};
+    }
+
+    // Collect up to the two newest samples strictly newer than lastUsedTimestampNs.
+    // Keeping one sample in hand absorbs Wi-Fi tracking packet bunching (AirFrameXR rule).
+    const TrackingHistoryFrame* newest = nullptr;
+    const TrackingHistoryFrame* secondNewest = nullptr;
+    for (auto it = m_poseBuffer.rbegin(); it != m_poseBuffer.rend(); ++it) {
+        if (it->targetTimestampNs <= lastUsedTimestampNs) {
+            break;
+        }
+        if (!newest) {
+            newest = &(*it);
+        } else {
+            secondNewest = &(*it);
+            break;
+        }
+    }
+    if (secondNewest) {
+        return *secondNewest;
+    }
+    if (newest) {
+        return *newest;
+    }
+    return m_poseBuffer.back();
+}
+
 void PoseHistory::SetTransform(const vr::HmdMatrix34_t& transform) {
     std::unique_lock<std::mutex> lock(m_mutex);
     m_transform = transform;

@@ -770,6 +770,37 @@ For eye-tracked foveation, enable Headset > Face tracking > Sink > Eye-tracked f
 
     #[schema(strings(help = "Snapdragon Game Super Resolution client-side upscaling"))]
     pub upscaling: Switch<UpscalingConfig>,
+
+    #[cfg_attr(not(target_os = "windows"), schema(flag = "hidden"))]
+    #[schema(strings(
+        display_name = "RIFE frame generation (DirectML)",
+        help = "Neural frame interpolation using RIFE 4.4 on DirectML (AMD/NVIDIA/Intel). Paces the game at 1/multiplier of headset refresh rate."
+    ))]
+    #[schema(flag = "steamvr-restart")]
+    pub rife_frame_generation: Switch<RifeFrameGenConfig>,
+}
+
+#[derive(SettingsSchema, Serialize, Deserialize, Clone)]
+pub struct RifeFrameGenConfig {
+    #[schema(strings(
+        display_name = "Multiplier",
+        help = "2 = half rate (e.g. 45 -> 90 Hz), 3 = third rate (30 -> 90 Hz)"
+    ))]
+    #[schema(gui(slider(min = 2, max = 3)))]
+    pub multiplier: u32,
+
+    #[schema(strings(
+        display_name = "Neural resolution scale",
+        help = "Fraction of single-eye resolution used for RIFE 4.4 motion estimation (0.5 recommended)"
+    ))]
+    #[schema(gui(slider(min = 0.25, max = 0.75, step = 0.05)))]
+    pub neural_scale: f32,
+
+    #[schema(strings(
+        display_name = "Weights file path",
+        help = "Optional path to rife44.afxw; leave empty to load from the ALVR driver directory"
+    ))]
+    pub weights_path: String,
 }
 
 #[derive(SettingsSchema, Serialize, Deserialize, Clone)]
@@ -1727,6 +1758,14 @@ pub fn session_settings_default() -> SettingsDefault {
                     edge_threshold: 4.0,
                     edge_sharpness: 2.0,
                     upscale_factor: 1.5,
+                },
+            },
+            rife_frame_generation: SwitchDefault {
+                enabled: false,
+                content: RifeFrameGenConfigDefault {
+                    multiplier: 2,
+                    neural_scale: 0.5,
+                    weights_path: String::new(),
                 },
             },
             adapter_index: 0,

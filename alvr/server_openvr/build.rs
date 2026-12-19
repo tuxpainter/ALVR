@@ -130,6 +130,7 @@ fn main() {
         build.define("ONEVPL_EXPERIMENTAL", None);
         build.include(vpl_include_path);
         println!("cargo:rustc-link-lib=vpl");
+        println!("cargo:rustc-link-lib=d3dcompiler");
     }
 
     build.compile("bindings");

@@ -214,7 +214,10 @@ void OvrDirectModeComponent::Present(vr::SharedTextureHandle_t syncTexture) {
 
     m_presentMutex.lock();
 
-    ReportPresent(m_targetTimestampNs, 0);
+    const bool rifeActive = m_pEncoder && m_pEncoder->IsRifeActive();
+    if (!rifeActive) {
+        ReportPresent(m_targetTimestampNs, 0);
+    }
 
     bool useMutex = true;
 
@@ -264,7 +267,9 @@ void OvrDirectModeComponent::Present(vr::SharedTextureHandle_t syncTexture) {
         }
     }
 
-    ReportComposed(m_targetTimestampNs, 0);
+    if (!rifeActive) {
+        ReportComposed(m_targetTimestampNs, 0);
+    }
 
     if (m_pEncoder) {
         m_pEncoder->NewFrameReady();
@@ -335,9 +340,13 @@ void OvrDirectModeComponent::CopyTexture(uint32_t layerCount) {
     m_pD3DRender->GetContext()->Flush();
 
     if (m_pEncoder) {
-        // Wait for the encoder to be ready.  This is important because the encoder thread
-        // blocks on transmit which uses our shared d3d context (which is not thread safe).
-        m_pEncoder->WaitForEncode();
+        // In RIFE mode, CopyToStaging only grabs the rendered frame under its own D3D mutex;
+        // do not block SteamVR's compositor thread on the 90 Hz AMF transmit loop.
+        if (!m_pEncoder->IsRifeActive()) {
+            // Wait for the encoder to be ready.  This is important because the encoder thread
+            // blocks on transmit which uses our shared d3d context (which is not thread safe).
+            m_pEncoder->WaitForEncode();
+        }
 
         std::string debugText;
 

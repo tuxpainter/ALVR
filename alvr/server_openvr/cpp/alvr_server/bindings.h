@@ -172,6 +172,11 @@ struct Settings {
     bool m_enableBodyTrackingFakeVive = false;
     bool m_bodyTrackingHasLegs = false;
     bool m_useSeparateHandTrackers = false;
+
+    bool m_enableRifeFrameGen = false;
+    unsigned int m_rifeMultiplier = 2;
+    float m_rifeNeuralScale = 0.5f;
+    char m_rifeWeightsPath[1024];
 };
 
 extern "C" const unsigned char* FRAME_RENDER_VS_CSO_PTR;
@@ -224,6 +229,7 @@ extern "C" unsigned long long GetSerialNumber(unsigned long long deviceID, char*
 extern "C" void SetOpenvrProps(void* instancePtr, unsigned long long deviceID);
 extern "C" void RegisterButtons(void* instancePtr, unsigned long long deviceID);
 extern "C" void WaitForVSync();
+extern "C" unsigned long long GetDurationUntilNextVsyncNs();
 
 extern "C" void CppInit(bool earlyHmdInitialization, Settings settings);
 extern "C" void* CppOpenvrEntryPoint(const char* pInterfaceName, int* pReturnCode);

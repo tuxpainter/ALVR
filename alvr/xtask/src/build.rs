@@ -206,6 +206,13 @@ pub fn build_streamer(
             build_layout.openvr_driver_lib_dir(),
         )
         .unwrap();
+
+        // copy RIFE 4.4 weights for DirectML frame generation
+        let rife_weights = afs::crate_dir("server_openvr").join("rife/rife44.afxw");
+        if rife_weights.exists() {
+            sh.copy_file(rife_weights, build_layout.openvr_driver_lib_dir())
+                .unwrap();
+        }
     } else if cfg!(target_os = "linux") {
         // build compositor wrapper
         let _push_guard = sh.push_dir(afs::crate_dir("vrcompositor_wrapper"));

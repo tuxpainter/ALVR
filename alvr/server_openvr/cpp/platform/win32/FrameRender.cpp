@@ -384,6 +384,7 @@ bool FrameRender::Startup() {
         return false;
     }
 
+    m_pCompositionTexture = compositionTexture;
     m_pStagingTexture = compositionTexture;
 
     std::vector<uint8_t> quadShaderCSO(
@@ -559,6 +560,22 @@ bool FrameRender::RenderFrame(
     int layerCount,
     bool recentering,
     uint64_t targetTimestampNs,
+    const std::string& message,
+    const std::string& debugText
+) {
+    if (!RenderComposition(pTexture, bounds, poses, layerCount, recentering, message, debugText)) {
+        return false;
+    }
+    RunPostProcessing(targetTimestampNs);
+    return true;
+}
+
+bool FrameRender::RenderComposition(
+    ID3D11Texture2D* pTexture[][2],
+    vr::VRTextureBounds_t bounds[][2],
+    vr::HmdMatrix34_t poses[],
+    int layerCount,
+    bool recentering,
     const std::string& message,
     const std::string& debugText
 ) {
@@ -865,6 +882,13 @@ bool FrameRender::RenderFrame(
     m_pD3DRender->GetContext()->RSSetViewports(1, &m_viewport);
     m_pD3DRender->GetContext()->RSSetScissorRects(1, &m_scissor);
 
+    return true;
+}
+
+void FrameRender::RunPostProcessing(uint64_t targetTimestampNs) {
+    m_pD3DRender->GetContext()->RSSetViewports(1, &m_viewport);
+    m_pD3DRender->GetContext()->RSSetScissorRects(1, &m_scissor);
+
     if (enableColorCorrection) {
         m_colorCorrectionPipeline->Render();
     }
@@ -878,8 +902,6 @@ bool FrameRender::RenderFrame(
     }
 
     m_pD3DRender->GetContext()->Flush();
-
-    return true;
 }
 
 ComPtr<ID3D11Texture2D> FrameRender::GetTexture() { return m_pStagingTexture; }
