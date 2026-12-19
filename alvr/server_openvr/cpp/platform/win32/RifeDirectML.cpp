@@ -1,4 +1,5 @@
 #include "RifeDirectML.h"
+#include "RifeHipRdna4.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -629,6 +630,9 @@ struct UniqueHandle {
 } // namespace
 
 struct RifeDirectML::Impl {
+    RifeHipRdna4 hipRdna4;
+    bool useHip = false;
+
     HMODULE d3d12Dll = nullptr;
     HMODULE dmlDll = nullptr;
 
@@ -826,13 +830,17 @@ RifeDirectML::~RifeDirectML() {
     m = nullptr;
 }
 
-ID3D11UnorderedAccessView* RifeDirectML::Img0Uav() const { return m->d11Img0Uav.Get(); }
-ID3D11UnorderedAccessView* RifeDirectML::Img1Uav() const { return m->d11Img1Uav.Get(); }
-ID3D11ShaderResourceView* RifeDirectML::FlowSrv() const { return m->d11FlowSrv.Get(); }
-ID3D11ShaderResourceView* RifeDirectML::MaskSrv() const { return m->d11MaskSrv.Get(); }
+ID3D11UnorderedAccessView* RifeDirectML::Img0Uav() const { return m->useHip ? m->hipRdna4.Img0Uav() : m->d11Img0Uav.Get(); }
+ID3D11UnorderedAccessView* RifeDirectML::Img1Uav() const { return m->useHip ? m->hipRdna4.Img1Uav() : m->d11Img1Uav.Get(); }
+ID3D11ShaderResourceView* RifeDirectML::FlowSrv() const { return m->useHip ? m->hipRdna4.FlowSrv() : m->d11FlowSrv.Get(); }
+ID3D11ShaderResourceView* RifeDirectML::MaskSrv() const { return m->useHip ? m->hipRdna4.MaskSrv() : m->d11MaskSrv.Get(); }
 
 void RifeDirectML::Shutdown() {
     if (!m) return;
+    if (m->useHip) {
+        m->hipRdna4.Shutdown();
+        m->useHip = false;
+    }
     if (m->d12Queue && m->d12Fence) {
         m->waitD12Cpu();
     }
@@ -900,6 +908,26 @@ bool RifeDirectML::Init(
     if (!d3d11Device || !d3d11Context || !weightsPath || !weightsPath[0]) {
         outError = "Invalid arguments to RifeDirectML::Init";
         return false;
+    }
+
+    // 0. Try native AMD RDNA 4 HIP FP8/FP16 WMMA backend first (gfx1200 / gfx1201),
+    //    unless explicitly disabled via ALVR_RIFE_BACKEND=dml.
+    char backendEnv[16]{};
+    const bool forceDml = (GetEnvironmentVariableA("ALVR_RIFE_BACKEND", backendEnv, sizeof(backendEnv)) > 0
+        && std::strcmp(backendEnv, "dml") == 0);
+    if (!forceDml) {
+        std::string hipErr;
+        if (m->hipRdna4.Init(d3d11Device, d3d11Context, eyeWidth, eyeHeight, neuralScale, weightsPath, hipErr)) {
+            m->useHip = true;
+            m_netW = m->hipRdna4.NetWidth();
+            m_netH = m->hipRdna4.NetHeight();
+            m_padW = m->hipRdna4.PadWidth();
+            m_padH = m->hipRdna4.PadHeight();
+            m_stats = m->hipRdna4.Stats();
+            m_ready = true;
+            return true;
+        }
+        std::fprintf(stderr, "[RIFE] RDNA 4 HIP init skipped (%s), falling back to DirectML\n", hipErr.c_str());
     }
 
     // 1. Load AFXRIFE2 weights first so missing/invalid files fail fast and tell us alignPx.
@@ -1948,6 +1976,11 @@ bool RifeDirectML::Run(float t, std::string& outError) {
         outError = "RifeDirectML not initialized";
         return false;
     }
+    if (m->useHip) {
+        const bool ok = m->hipRdna4.Run(t, outError);
+        m_stats = m->hipRdna4.Stats();
+        return ok;
+    }
 
     const uint64_t d11DoneVal = ++m->fenceValue;
     HRESULT hr = m->d11Ctx4->Signal(m->d11Fence.Get(), d11DoneVal);
@@ -2229,6 +2262,11 @@ bool RifeDirectML::Run(float t, std::string& outError) {
 
 bool RifeDirectML::WaitIdle() {
     if (!m_ready) return false;
+    if (m->useHip) {
+        const bool ok = m->hipRdna4.WaitIdle();
+        m_stats = m->hipRdna4.Stats();
+        return ok;
+    }
     m->waitD12Cpu();
     return true;
 }
